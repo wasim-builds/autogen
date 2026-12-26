@@ -275,6 +275,9 @@ async def test_or_termination() -> None:
         )
         is not None
     )
+    assert termination.terminated
+    with pytest.raises(TerminatedException):
+        await termination([TextMessage(content="Hello", source="user")])
 
 
 @pytest.mark.asyncio
