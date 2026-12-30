@@ -1,3 +1,4 @@
+import asyncio
 import threading
 from asyncio import Future
 from typing import Any, Callable, List
@@ -33,14 +34,26 @@ class CancellationToken:
                 self._callbacks.append(callback)
 
     def link_future(self, future: Future[Any]) -> Future[Any]:
-        """Link a pending async call to a token to allow its cancellation"""
-        with self._lock:
-            if self._cancelled:
+        """Link a pending async call to a token to allow its cancellation.
+
+        The future is cancelled on its owning event loop thread. When cancelled
+        from that same thread the call happens directly; when cancelled from
+        another thread (for example from a signal handler or a worker thread)
+        the cancellation is scheduled via ``loop.call_soon_threadsafe`` so it
+        cannot corrupt the future's state.
+        """
+        loop = asyncio.get_running_loop()
+        loop_thread_id = threading.get_ident()
+
+        def _cancel() -> None:
+            if threading.get_ident() == loop_thread_id:
                 future.cancel()
             else:
+                loop.call_soon_threadsafe(future.cancel)
 
-                def _cancel() -> None:
-                    future.cancel()
-
+        with self._lock:
+            if self._cancelled:
+                _cancel()
+            else:
                 self._callbacks.append(_cancel)
         return future

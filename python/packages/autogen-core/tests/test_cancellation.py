@@ -1,7 +1,9 @@
 import asyncio
+import threading
 from dataclasses import dataclass
 
 import pytest
+
 from autogen_core import (
     AgentId,
     AgentInstantiationContext,
@@ -158,3 +160,26 @@ async def test_nested_cancellation_inner_called() -> None:
     long_running_agent = await runtime.try_get_underlying_agent_instance(long_running_id, type=LongRunningAgent)
     assert long_running_agent.called
     assert long_running_agent.cancelled
+
+
+@pytest.mark.asyncio
+async def test_link_future_cancels_from_another_thread() -> None:
+    token = CancellationToken()
+    loop = asyncio.get_running_loop()
+    future: asyncio.Future[None] = loop.create_future()
+
+    token.link_future(future)
+    assert not future.done()
+
+    def cancel_from_thread() -> None:
+        token.cancel()
+
+    thread = threading.Thread(target=cancel_from_thread)
+    thread.start()
+    thread.join()
+
+    # Let the loop process the thread-safe cancellation callback.
+    await asyncio.sleep(0)
+
+    assert future.done()
+    assert future.cancelled()
