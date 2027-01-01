@@ -1212,13 +1212,13 @@ class AssistantAgent(BaseChatAgent, Component[AssistantAgentConfig]):
                         ],
                         return_exceptions=True,
                     )
-                    # Re-raise CancelledError to honour the cancellation contract:
-                    # asyncio.CancelledError is a BaseException; returning it as a tool
-                    # error result would swallow cancellation silently.
+                    # Re-raise CancelledError and other non-Exception BaseExceptions
+                    # to honour the cancellation contract: returning them as a tool
+                    # error result would swallow cancellation or process-level exits.
                     if cancellation_token.is_cancelled():
                         raise asyncio.CancelledError("Tool execution was cancelled")
                     for result in results:
-                        if isinstance(result, asyncio.CancelledError):
+                        if isinstance(result, BaseException) and not isinstance(result, Exception):
                             raise result
                     return [
                         (
@@ -1235,7 +1235,7 @@ class AssistantAgent(BaseChatAgent, Component[AssistantAgentConfig]):
                                 name=call.name,
                             ),
                         )
-                        for call, result in zip(function_calls, results)
+                        for call, result in zip(function_calls, results, strict=True)
                     ]
                 finally:
                     # Signal the end of streaming by putting None in the queue.
